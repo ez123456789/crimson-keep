@@ -1,0 +1,44 @@
+# Crimson Keep
+
+A glossy cartoon lane-strategy game for iPhone and desktop, inspired by Red Reign. Play Humans or Orcs against the AI. The three-battle campaign saves each faction’s progress on the device. Skirmish opens every map immediately.
+
+## Try it on your Mac
+
+Double-click `index.html` to try the graphics and gameplay. To test installation, offline behavior, or saved progress on a stable web address, run this from the game folder:
+
+```sh
+python3 -m http.server 8123 --bind 127.0.0.1
+```
+
+Open <http://localhost:8123/>. If you use your old Tailscale address or localhost, campaign progress at that address is separate from progress on GitHub Pages.
+
+## Publish with GitHub Pages
+
+1. Sign in to GitHub and create a **public** repository named `crimson-keep`. A public repository works on GitHub Free. Add a README when creating it so the default branch exists.
+2. Open the new repository and choose **Add file → Upload files**. Drag the contents of the extracted release folder into the upload area. Include the `art` and `vendor` folders and keep their names. Check that `index.html` appears at the top level. Commit to `main`.
+3. Open **Settings → Pages**. Under **Build and deployment**, set **Source** to **Deploy from a branch**, then select **main** and **/(root)** and click **Save**.
+4. When deployment finishes, use **Visit site** in Pages settings. The link normally looks like `https://YOUR-USERNAME.github.io/crimson-keep/`. Anyone can open it.
+
+On iPhone, open the link in Safari. Choose **Share → Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**. Open the icon once while online and wait for **Ready for offline play**. Close and reopen the game in Airplane Mode with Wi-Fi off to check it.
+
+For later releases, upload the changed files to the same repository, bump `RELEASE` in `sw.js`, and commit. The phone checks for a new service worker while online. Once the new files download, close all open instances of the game and reopen it to switch releases. Continue using the same URL to keep local campaign progress.
+
+## Playing
+
+Spend gold to recruit troops, then deploy your mustered group down one of three roads. Spend wood to upgrade the stronghold and unlock higher tiers. Hold a building with friendly troops nearby to capture it. Mines supply gold, sawmills supply wood, and watchtowers attack enemies. Tap the ground to move your banner and harvest, heal, or burn. Win by destroying the enemy keep.
+
+| Battlefield | Objective |
+| --- | --- |
+| Crown Meadow | Two mines flank the watchtower on the middle road. |
+| Tideglass Ford | The central sawmill adds 2.5 wood per second for its owner before difficulty scaling. |
+| Ember Caldera | A mine guards the central route between two watchtowers. |
+
+Campaign victories open the next map for the winning faction. Defeats and skirmish wins leave campaign progress unchanged. Completed battles can be replayed at any difficulty.
+
+## Graphics and development
+
+`miniatures.js` defines the ten original, articulated Three.js models. Select a troop portrait in the lobby and drag the miniature to rotate it. The roster falls back to its illustrated portrait if WebGL is unavailable. The battle draws 2D animation frames baked from the same models for idle, marching, and combat. The engine and art are served from this folder and work offline.
+
+After editing a model, regenerate the atlas with `node tools/bake-sprites.cjs`. `battlefields.js` contains lane geometry, terrain palettes, and capture points. `game.js` contains the simulation, campaign, controls, and HUD. The release includes the running game and the sprite-baking tool. Three.js r184 is distributed under the included MIT license.
+
+The existing Tailscale setup notes are in HANDOFF.md. The publishing and update instructions above apply to the current version.
