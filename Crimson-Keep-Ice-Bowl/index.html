@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Crimson Keep">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Crimson Keep</title>
+<meta name="theme-color" content="#26263c">
+<link rel="stylesheet" href="keep.css">
+</head>
+<body>
+<canvas id="game" aria-label="Battlefield"></canvas>
+<main id="menu" class="overlay">
+  <div class="lobby">
+    <section class="armory" aria-label="Troop roster">
+      <header><div class="crest" aria-hidden="true">♜</div><h1>Crimson Keep</h1></header>
+      <div class="display-case">
+        <div id="modelStage" aria-label="Troop miniature. Drag to rotate in 3D.">
+          <div class="plinth"></div><div id="modelFallback"></div><canvas id="modelCanvas"></canvas>
+        </div>
+        <div class="nameplate"><h2 id="troopName">Footman</h2><span id="troopRole">Shield infantry</span></div>
+      </div>
+      <div id="rosterTabs" aria-label="Inspect a troop"></div>
+    </section>
+    <section class="orders" aria-label="Battle setup">
+      <div class="mode" id="modeRow"><button class="choice selected" data-mode="campaign">Campaign</button><button class="choice" data-mode="skirmish">Skirmish</button></div>
+      <div class="row-label"><h2>Battlefield</h2><span id="campaignProgress"></span></div>
+      <div id="mapRow" aria-label="Choose a battlefield"></div>
+      <p id="mission"></p>
+      <div class="options"><div><h3>Faction</h3><div class="btn-row" id="factionRow"><button class="choice selected" data-faction="humans">Humans</button><button class="choice" data-faction="orcs">Orcs</button><button class="choice" data-faction="zombies">Zombies</button><button class="choice" data-faction="fairies">Fairies</button><button class="choice" data-faction="astronauts">Astronauts</button></div></div>
+      <div><h3>Difficulty</h3><div class="btn-row" id="diffRow"><button class="choice" data-diff="0">Easy</button><button class="choice selected" data-diff="1">Normal</button><button class="choice" data-diff="2">Hard</button><button class="choice" data-diff="3">Brutal</button></div></div></div>
+      <button class="big-btn" id="startBtn">To battle <span aria-hidden="true">➜</span></button>
+      <div class="help-row"><button id="openHelp">How to play</button><span id="offlineState" role="status"></span></div>
+      <p id="saveWarning" role="status" hidden>Campaign progress will last for this session only.</p>
+    </section>
+  </div>
+</main>
+<button id="pauseBtn" hidden>Pause</button>
+<dialog id="pauseDialog"><h2>Battle paused</h2><p>Returning to setup ends this battle. Previously cleared maps stay unlocked.</p><button class="big-btn" id="resumeBtn">Resume</button> <button class="choice" id="leaveBtn">Battle setup</button></dialog>
+<dialog id="help"><h2>How to play</h2><p>Spend gold to train troops. Mustered fighters defend every approach to your keep. Send them down a road when you’re ready to advance. Spend wood to upgrade your keep and unlock stronger troops.</p><p>March soldiers close to a mine, watchtower, or sawmill, then press and hold the building to capture it. Mines supply gold, sawmills supply wood, and watchtowers fire on nearby enemies.</p><p>Tap open ground to plant your banner. At your keep it speeds gold and wood production. Place it on a tree to boost wood alone. Near troops it heals allies and burns enemies. In the Ice Bowl, both keeps draft a free recruit every 8 seconds until the ice wall falls. Deploy troops down the Ice Road to break through. Destroy the enemy keep to win.</p><button class="big-btn" id="closeHelp">Got it</button></dialog>
+<div id="end" class="overlay hidden"><div class="result"><h2 id="endTitle">Victory!</h2><p id="endStats"></p><p id="endProgress"></p><button class="big-btn" id="continueBtn">Next battle</button><button id="againBtn">Battle setup</button></div></div>
+<script src="vendor/three.min.js"></script>
+<script src="miniatures.js"></script>
+<script src="roster.js"></script>
+<script src="battlefields.js"></script>
+<script src="scenery.js"></script>
+<script src="game.js"></script>
+<script>
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+    document.getElementById('offlineState').textContent = 'Ready for offline play';
+  }).catch(() => { document.getElementById('offlineState').textContent = 'Offline setup unavailable'; });
+}
+</script>
+</body>
+</html>
