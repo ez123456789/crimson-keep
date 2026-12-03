@@ -32,8 +32,68 @@ const BATTLEFIELDS = [
     colors:['#bddfea','#85b8cb','#8dbacb','#dfedf0'],
     routes:[[[280,520],[1720,520]]], laneNames:['Ice Road'], points:[],
     wallHP:96000, draftInterval:8,
+  },{
+    name:'Honeybell Hollow', biome:'honey', mission:'Loop around the apiary. The short Clover run earns gold. The longer Honeycomb bend puts a wizard tower over the approach.',
+    colors:['#f8cd68','#9dc96c','#ae7845','#fff0aa'], foliage:['#b87a29','#f4b732'],
+    laneNames:['Honeycomb','Clover'],
+    routes:[
+      [[280,460],[480,410],[565,220],[850,155],[1040,240],[970,400],[1260,410],[1410,225],[1560,270],[1720,465]],
+      [[280,585],[550,780],[915,815],[1130,610],[1420,660],[1720,575]],
+    ], points:[['wizard',.62],['mine',.46]],
+  },{
+    name:'Lanternfen', biome:'fen', mission:'Wind through the glowcap marsh. Claim the sawmill on the outer bank or the wizard tower on the firefly trail.',
+    colors:['#4c8984','#234d63','#426074','#c0e8aa'], foliage:['#5871a6','#a495e2'],
+    laneNames:['Reedbank','Firefly'],
+    routes:[
+      [[280,442],[510,290],[820,215],[875,445],[1120,445],[1180,180],[1460,210],[1720,442]],
+      [[280,595],[535,565],[660,805],[950,864],[1185,623],[1395,808],[1560,755],[1720,595]],
+    ], points:[['mill',.37],['wizard',.57]],
+  },{
+    name:'Ribbon Regatta', biome:'regatta', mission:'Three floating boardwalks weave across the lagoon. At crossings, troops can exchange fire with other lanes.',
+    colors:['#77dcd5','#278caa','#9c6259','#ffe1a1'], foliage:['#218e85','#64cba0'],
+    laneNames:['Coral','Pearl','Surf'],
+    routes:[
+      [[280,420],[535,190],[750,240],[965,590],[1210,805],[1460,780],[1720,615]],
+      [[280,520],[520,530],[790,460],[1045,485],[1370,540],[1720,520]],
+      [[280,615],[510,790],[745,755],[975,445],[1225,198],[1500,275],[1720,420]],
+    ], points:[['mine',.26],['wizard',.58],['tower',.72]],
+  },{
+    name:'Clockwork Carnival', biome:'carnival', mission:'One winding parade route passes two prizes. Capture the ticket mine at the first bend and the wizard tower beyond the big wheel.',
+    colors:['#f3b283','#c77a8c','#9d5965','#ffdfa1'], foliage:['#9578ac','#dba1be'],
+    laneNames:['Parade'],
+    routes:[[[280,520],[480,480],[570,225],[890,190],[1110,320],[1005,495],[805,585],[855,775],[1160,810],[1375,652],[1440,465],[1720,520]]],
+    points:[['mine',.26,0],['wizard',.69,0]],
+  },{
+    name:'Starfall Garden', biome:'starfall', mission:'Take the Comet road for the wizard tower, or flank the observatory on the wide Halo and Orbit roads.',
+    colors:['#58548d','#272e60','#816899','#e3ccf4'], foliage:['#7466bc','#baa6fa'],
+    laneNames:['Halo','Comet','Orbit'],
+    routes:[
+      [[280,425],[580,175],[925,135],[1240,200],[1360,355],[1190,435],[1485,415],[1720,435]],
+      [[280,520],[540,565],[760,435],[1050,520],[1270,610],[1485,505],[1720,520]],
+      [[280,610],[505,730],[730,660],[820,830],[1135,880],[1480,775],[1720,610]],
+    ], points:[['tower',.35],['wizard',.52],['mill',.60]],
   },
 ];
+// Sample the rounded bends once. Road paint, marching distance, buildings and
+// thumbnails all use these exact same coordinates.
+function roundBends(road) {
+  const path=[road[0]];
+  for(let i=1;i<road.length-1;i++) {
+    const [x,y]=road[i];
+    const toward=([tx,ty])=>{
+      const dx=tx-x,dy=ty-y, f=Math.min(.38,82/Math.hypot(dx,dy));
+      return [x+f*dx,y+f*dy];
+    };
+    const a=toward(road[i-1]), b=toward(road[i+1]);
+    path.push(a);
+    for(let k=1;k<=6;k++){
+      const t=k/6,u=1-t;
+      path.push([u*u*a[0]+2*u*t*x+t*t*b[0],u*u*a[1]+2*u*t*y+t*t*b[1]]);
+    }
+  }
+  path.push(road[road.length-1]);return path;
+}
+for(const map of BATTLEFIELDS) if(map.foliage) map.routes=map.routes.map(roundBends);
 function terrainPath(c,pts) {
   c.beginPath(); pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
 }
@@ -75,11 +135,32 @@ function paintTerrain(c,map,thumbnail=false) {
       }
     }
   }
-  for(const road of map.routes){
+  paintScenicGround(c,map);
+  for(const [index,road] of map.routes.entries()){
     for(const [width,color] of [[77,'rgba(37,37,45,.24)'],[68,map.colors[2]],[51,map.colors[3]]]){
       terrainPath(c,road);c.strokeStyle=color;c.lineWidth=width;c.stroke();
     }
     terrainPath(c,road);c.setLineDash([4,22]);c.strokeStyle='rgba(94,69,51,.20)';c.lineWidth=3;c.stroke();c.setLineDash([]);
+    if(map.biome==='regatta'){
+      terrainPath(c,road);c.lineWidth=48;c.lineCap='butt';c.setLineDash([3,16]);c.strokeStyle='#b88761';c.stroke();c.setLineDash([]);c.lineCap='round';
+      // Inlaid lane colors let players follow a boardwalk through the crossings.
+      let untilMarker=120;
+      for(let k=1;k<road.length;k++){
+        const [ax,ay]=road[k-1],[bx,by]=road[k],length=Math.hypot(bx-ax,by-ay);
+        while(untilMarker<=length){
+          const f=untilMarker/length,x=ax+(bx-ax)*f,y=ay+(by-ay)*f;
+          shape(c,[[x-8,y],[x,y-6],[x+8,y],[x,y+6]],ROUTE_INKS[index],'#fff1bb',2);
+          untilMarker+=150;
+        }
+        untilMarker-=length;
+      }
+    }
+    if(map.foliage) {
+      c.fillStyle=ROUTE_INKS[index];
+      for(const [x,y] of [road[0],road[road.length-1]]) {
+        c.beginPath();c.arc(x,y,13,0,Math.PI*2);c.fill();c.lineWidth=3;c.strokeStyle='#fff0ca';c.stroke();
+      }
+    }
   }
   if(map.biome==='ford'){
     for(const [x,y] of [[957,202],[999,552],[903,797]]){
@@ -93,5 +174,6 @@ function paintTerrain(c,map,thumbnail=false) {
     terrainPath(c,[[962,355],[980,276],[998,328],[1018,250],[1041,354]]);
     c.fillStyle='#edfaff';c.fill();
   }
+  if(thumbnail) paintLandmarks(c,map.biome,0);
   c.restore();
 }

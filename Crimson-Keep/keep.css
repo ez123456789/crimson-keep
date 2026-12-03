@@ -17,3 +17,20 @@ dialog,.result{max-width:min(470px,94vw);border:2px solid #ae9274;border-radius:
 #pauseBtn{position:fixed;z-index:6;right:max(10px,env(safe-area-inset-right));top:max(7px,env(safe-area-inset-top));padding:6px 12px;border:1px solid #ffefd2;border-radius:9px;color:#fff4de;background:#443a49;font-size:13px;font-weight:700}.big-btn:disabled{opacity:.6}
 
 #factionRow{flex-wrap:wrap}.map-card strong{overflow-wrap:break-word}@media(max-width:460px) and (orientation:portrait){#mapRow{grid-template-columns:repeat(2,minmax(0,1fr))}.map-card canvas{max-height:43px}}
+
+/* A long press belongs to the battlefield, including on iOS installed web apps. */
+body.in-battle,body.in-battle *,#game{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#game{-webkit-user-drag:none}
+#mapRow{grid-template-columns:repeat(3,minmax(0,1fr))}
+.map-card canvas{height:auto;aspect-ratio:2.7;object-fit:cover}
+.map-card small{line-height:1.15}.map-card strong{line-height:1.13}
+@media(max-width:460px) and (orientation:portrait){
+  #mapRow{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .map-card strong,.map-card small{margin-inline:4px}
+  .in-battle #musterChip{padding:4px 7px!important}
+  .in-battle #musterChip~button{padding:6px 8px!important;gap:3px!important}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #mapRow{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-template-columns:none;grid-auto-columns:23%;overflow-x:auto;padding:3px 3px 6px;scroll-snap-type:x proximity}
+  .map-card{scroll-snap-align:start}
+}

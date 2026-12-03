@@ -1,6 +1,6 @@
 # Crimson Keep
 
-A glossy cartoon lane-strategy game for iPhone and desktop, inspired by Red Reign. Play Humans, Orcs, Zombies, Fairies, or Astronauts against the AI. The four-battle campaign saves each faction’s progress on the device. Skirmish opens every map immediately.
+A glossy cartoon lane-strategy game for iPhone and desktop, inspired by Red Reign. Play Humans, Orcs, Zombies, Fairies, or Astronauts against the AI. The nine-battle campaign saves each faction’s progress on the device. Skirmish opens every map immediately.
 
 ## Try it on your Mac
 
@@ -14,7 +14,7 @@ Open <http://localhost:8123/>. If you use your old Tailscale address or localhos
 
 ## Update the existing GitHub Pages game
 
-Open the **Crimson-Keep** folder inside the **ez123456789/crimson-keep** repository. Choose **Add file → Upload files** inside that folder and drag in the contents of this release. Preserve the art, vendor, and tools directories. Commit to main. This release already includes its new offline cache version. Its public address stays <https://ez123456789.github.io/crimson-keep/Crimson-Keep/>. Open the installed game online, give it time to update, close any other open game windows, then reopen it. The five faction buttons and the Ice Bowl card identify this version.
+Open the **Crimson-Keep** folder inside the **ez123456789/crimson-keep** repository. Choose **Add file → Upload files** inside that folder and drag in the contents of this release. Preserve the art, vendor, and tools directories. Commit to main. This release already includes its new offline cache version. Its public address stays <https://ez123456789.github.io/crimson-keep/Crimson-Keep/>. Open the installed game online, give it time to update, close any other open game windows, then reopen it. Look for nine battlefields, including Honeybell Hollow and Starfall Garden.
 
 ## Publish a new GitHub Pages site
 
@@ -29,7 +29,7 @@ For later releases, upload the changed files to the same repository, bump `RELEA
 
 ## Playing
 
-Spend gold to recruit troops, then deploy your mustered group down an available road. Fighters at muster intercept enemies from any approach and return to their posts. Support units heal wounded defenders. Spend wood to upgrade the stronghold and unlock higher tiers. Hold a building with friendly troops nearby to capture it. Mines supply gold, sawmills supply wood, and watchtowers attack enemies. Plant your banner near the keep for ×1.75 base gold and wood, or place it on a tree for ×1.75 base wood. The miner or woodcutter, resource effects, and highlighted counters show the active bonus. In the field, banners heal friends and burn enemies. Win by destroying the enemy keep.
+Spend gold to recruit troops, then deploy your mustered group down an available road. Fighters at muster intercept enemies from any approach and return to their posts. Support units heal wounded defenders. Spend wood to upgrade the stronghold and unlock higher tiers. Troops march past buildings. Hold the building or its prompt for 1.35 seconds while your deployed troops are nearby and enemies are clear. Mines supply gold, sawmills supply wood, watchtowers shoot single targets, and wizard towers deal 32 damage to every enemy within 110 world units of impact. Plant your banner near the keep for ×1.75 base gold and wood, or place it on a tree for ×1.75 base wood. The miner or woodcutter, resource effects, and highlighted counters show the active bonus. In the field, banners heal friends and burn enemies. Win by destroying the enemy keep.
 
 | Battlefield | Objective |
 | --- | --- |
@@ -37,6 +37,11 @@ Spend gold to recruit troops, then deploy your mustered group down an available 
 | Tideglass Ford | The central sawmill adds 2.5 wood per second for its owner before difficulty scaling. |
 | Ember Caldera | A mine guards the central route between two watchtowers. |
 | Ice Bowl | A single road crosses a 96,000 HP ice wall. Each side starts with 220 gold and drafts one free basic troop every 8 seconds while the wall stands. The breach opens the road between the castles. |
+| Honeybell Hollow | Two looping routes around the apiaries offer a gold mine and a wizard tower. |
+| Lanternfen | Two winding trails through a glowcap marsh lead to a sawmill and a wizard tower. |
+| Ribbon Regatta | Three braided boardwalks trade places around the lighthouse. The Pearl lane holds the wizard tower. |
+| Clockwork Carnival | A single switchback visits the ticket mine and a wizard tower along the same parade route. |
+| Starfall Garden | Three orbital roads loop around an orrery, a central wizard tower, a watchtower and a sawmill. |
 
 Campaign victories open the next map for the winning faction. Defeats and skirmish wins leave campaign progress unchanged. Completed battles can be replayed at any difficulty.
 

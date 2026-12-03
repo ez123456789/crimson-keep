@@ -16,8 +16,12 @@ const BANNER_HARVEST_DIST = 320;
 const HARVEST_BOOST = 1.75;
 
 const CAPTURE_RADIUS = 120;       // troops must be this close to a point
-const CAPTURE_TIME = 2.5;         // seconds of holding to claim
-const POINT_TAP_RADIUS = 70;      // world-units around a point that counts as pressing it
+const CAPTURE_TIME = 1.35;        // even a fast scout can complete a hold while passing
+const SITE_STYLE = {
+  mine:{height:74,name:'Mine'}, mill:{height:98,name:'Sawmill'},
+  tower:{height:118,name:'Watchtower'}, wizard:{height:141,name:'Wizard tower'},
+};
+const WIZARD_BLAST_RADIUS = 110;
 
 // ---------- Lanes ----------
 function makeLane(pts) {
@@ -115,22 +119,12 @@ const DIFF = [
 ];
 
 function makeControlPoints(map) {
-  return map.points.map(([type,fraction], lane) => {
+  return map.points.map(([type,fraction,laneIndex], index) => {
+    const lane = laneIndex ?? index;
     const s = LANES[lane].total * fraction;
     const {x,y} = lanePos(LANES[lane],s);
     return {type,lane,s,x,y,owner:0,progress:0,progOwner:0,cd:0};
   });
-}
-
-// how far along its lane (in its own direction) a unit may march:
-// halt short of a control point the unit's side doesn't own
-function marchLimit(u) {
-  const p = G.points[u.lane];
-  if (!p || p.owner === u.side.dir) return Infinity;
-  const lane = LANES[u.lane];
-  const sOwn = u.side.dir === 1 ? p.s : lane.total - p.s;
-  const haltAt = sOwn - 55 - (u.id % 3) * 15;
-  return u.prog > sOwn ? Infinity : Math.max(u.prog, haltAt);
 }
 
 // scenery: hand-placed away from lanes  [x, y, kind]
@@ -164,6 +158,7 @@ function newSide(dir, factionKey) {
 
 function startGame() {
   pointer = null;
+  document.body.classList.add('in-battle');
   document.getElementById('pauseBtn').hidden = false;
   const map = BATTLEFIELDS[selectedMap];
   LANES = mapLanes(map);
@@ -177,9 +172,9 @@ function startGame() {
     map, terrain, mode: battleMode, mapIndex: selectedMap,
     player: newSide(1, playerFaction),
     enemy: newSide(-1, rival),
-    units: [], projectiles: [], particles: [],
+    units: [], projectiles: [], particles: [], blasts: [],
     points: makeControlPoints(map),
-    decor: DECOR.map(([x,y,kind])=>({x,y,kind:map.biome==='caldera' && kind!=='tree' ? 'rock' : kind})),
+    decor: DECOR.filter(([, ,kind])=>!map.foliage || kind==='tree').map(([x,y,kind])=>({x,y,kind:map.biome==='caldera' && kind!=='tree' ? 'rock' : kind})),
     wall: map.wallHP ? {isWall:true,x:WORLD_W/2,y:520,halfWidth:34,hp:map.wallHP,maxHp:map.wallHP,dead:false,brokenAt:0} : null,
     draftIn: map.draftInterval,
     time: 0, over: false,
@@ -393,15 +388,17 @@ function update(dt) {
     if(u.hp<=0) continue;
     if(u.staged){guardKeep(u,dt);continue;}
     const lane = LANES[u.lane];
-    u.facing = u.side.dir;
+    const marchFromX = u.x;
     if(G.wall && !G.wall.dead){besiegeWall(u,dt);continue;}
 
     if(u.def.healer) {
       if(!healNearby(u,dt) && u.prog<lane.total-180) {
-        const next=Math.min(u.prog+u.speed*.85*dt,marchLimit(u));
+        const next=Math.min(u.prog+u.speed*.85*dt,lane.total-180);
         u.moving=next>u.prog; u.prog=next;
       }
-      Object.assign(u,unitWorldPos(u));continue;
+      Object.assign(u,unitWorldPos(u));
+      if(u.moving && Math.abs(u.x-marchFromX)>.01)u.facing=Math.sign(u.x-marchFromX);
+      continue;
     }
     const {target,distance:best}=nearestFoe(u);
     const atCastle = u.prog >= lane.total - CASTLE_ZONE;
@@ -414,9 +411,6 @@ function update(dt) {
       foeSide.castleHp -= u.dps * (u.def.siege || 1) * dt;
       if (Math.random() < dt * 3) spark(foeSide.x + (Math.random() - .5) * 70, foeSide.y - 40 - Math.random() * 60, '#ff8c5a');
     } else {
-      // halt at unclaimed points — unless a foe is close enough to charge
-      let limit = marchLimit(u);
-      if (target && best < 160) limit = Infinity;
       // Melee files close sideways on nearby fighters on the wide ice road.
       const closeRanks = G.wall && target && best<150 && !u.def.projectile;
       if(closeRanks) {
@@ -426,12 +420,13 @@ function update(dt) {
         u.facing=target.x<u.x ? -1 : 1;
         u.moving=true;
       } else {
-        const next=Math.min(u.prog+u.speed*dt,limit);
+        const next=Math.min(u.prog+u.speed*dt,lane.total);
         u.moving=next>u.prog;
         u.prog=next;
       }
     }
     const wp = unitWorldPos(u); u.x = wp.x; u.y = wp.y;
+    if(u.moving && Math.abs(u.x-marchFromX)>.01)u.facing=Math.sign(u.x-marchFromX);
   }
 
   updateControlPoints(dt);
@@ -451,18 +446,23 @@ function update(dt) {
     }
   }
 
-  // captured watchtower shots
+  // A watchtower picks off a single enemy. The wizard's charge bursts on the ground.
   for (const p of G.points) {
-    if (p.type !== 'tower' || p.owner === 0) continue;
+    const wizard = p.type === 'wizard';
+    if ((!wizard && p.type !== 'tower') || p.owner === 0) continue;
     p.cd = Math.max(0, (p.cd || 0) - dt);
     if (p.cd > 0) continue;
     let target = null, best = Infinity;
     for (const e of G.units) {
-      if (e.side.dir === p.owner || e.staged) continue;
+      if (e.side.dir === p.owner || e.staged || e.hp <= 0) continue;
       const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (d < 230 && d < best) { best = d; target = e; }
+      if (d < (wizard ? 255 : 230) && d < best) { best = d; target = e; }
     }
-    if (target) { p.cd = 1.1; fireProjectile(p.x, p.y - 70, target, 16, '#ff9a5b'); }
+    if (target) {
+      p.cd = wizard ? 2.1 : 1.1;
+      if(wizard) G.projectiles.push({x0:p.x,y0:p.y-115,tx:target.x,ty:target.y,t:0,spellOwner:p.owner,color:'#d6b4ff'});
+      else fireProjectile(p.x,p.y-70,target,16,'#ff9a5b');
+    }
   }
 
   // projectiles
@@ -470,13 +470,20 @@ function update(dt) {
     pr.t += dt * 2.4;
     if (pr.t >= 1) {
       pr.dead = true;
-      if (pr.target && !pr.target.dead) {
+      if(pr.spellOwner) {
+        for(const u of G.units){
+          if(u.side.dir!==pr.spellOwner && u.hp>0 && Math.hypot(u.x-pr.tx,u.y-pr.ty)<=WIZARD_BLAST_RADIUS)dealDamage(u,32);
+        }
+        G.blasts.push({x:pr.tx,y:pr.ty,born:G.time});
+        burst(pr.tx,pr.ty,'#efd5ff',12);
+      } else if (pr.target && !pr.target.dead) {
         dealDamage(pr.target,pr.dmg);
         spark(pr.target.x, pr.target.y - 20, pr.color);
       }
     } else if (pr.target) { pr.tx = pr.target.x; pr.ty = pr.target.y - 20; }
   }
   G.projectiles = G.projectiles.filter(p => !p.dead);
+  G.blasts = G.blasts.filter(b=>G.time-b.born<.42);
 
   for (const u of G.units) if (u.hp <= 0 && !u.dead) { u.dead = true; burst(u.x, u.y - 12, '#e8e8e8', 10); }
   G.units = G.units.filter(u => !u.dead);
@@ -519,7 +526,7 @@ function fireProjectile(x, y, target, dmg, color) {
 function troopsNear(p, side) {
   let n = 0;
   for (const u of G.units)
-    if (u.side === side && !u.staged && Math.hypot(u.x - p.x, u.y - p.y) < CAPTURE_RADIUS) n++;
+    if (u.side === side && u.hp>0 && !u.staged && Math.hypot(u.x - p.x, u.y - p.y) < CAPTURE_RADIUS) n++;
   return n;
 }
 
@@ -527,6 +534,7 @@ function updateControlPoints(dt) {
   for (const p of G.points) {
     const pl = troopsNear(p, G.player), en = troopsNear(p, G.enemy);
     let rate = 0, who = 0;
+    if(G.channel===p && !pl)G.channel=null;
 
     // player captures by pressing and holding on the point with troops nearby
     if (G.channel === p && pl > 0 && en === 0 && p.owner !== 1) { rate = 1; who = 1; }
@@ -537,12 +545,12 @@ function updateControlPoints(dt) {
       if (p.progOwner !== who) { p.progOwner = who; p.progress = 0; }
       p.progress += rate * dt;
       if (p.progress >= CAPTURE_TIME) {
-        p.owner = who; p.progress = 0;
+        p.owner = who; p.progress = 0; p.cd=0; p.capturedAt=G.time;
         if (G.channel === p) G.channel = null;
         burst(p.x, p.y - 30, who === 1 ? '#5aa2ff' : '#ff5b4b', 18);
       }
     } else {
-      p.progress = Math.max(0, p.progress - dt * 0.7);
+      p.progress = 0;
     }
   }
 }
@@ -747,6 +755,25 @@ function drawTower(c, p) {
   drawPointFlag(c, p, -96);
   c.restore();
 }
+function drawWizardTower(c,p) {
+  c.save();c.translate(wx(p.x),wy(p.y));c.scale(scale,scale);
+  shadow(c,43,13);
+  const rim='#4a3764', t=reducedScenery.matches?0:G.time;
+  shape(c,[[-27,1],[-19,-65],[18,-65],[28,1]],'#a28ab5',rim);
+  shape(c,[[4,0],[7,-62],[18,-65],[28,1]],'#776695');
+  for(let y=-9;y>=-48;y-=15)line(c,[[-21,y],[-3,y+2],[20,y]],'#c9abcc',2);
+  shape(c,[[-10,0],[-9,-18],[0,-29],[9,-18],[10,0]],'#523e68',rim,2);
+  shape(c,[[-35,-58],[-12,-82],[-1,-110],[17,-84],[34,-60],[3,-52]],'#7962a7',rim,3);
+  shape(c,[[-34,-59],[-11,-82],[-1,-110],[2,-85],[-6,-65]],'#b996d1');
+  line(c,[[-31,-59],[0,-53],[31,-60]],'#f4cd83',4);
+  const lift=Math.sin(t*2.3)*3,cy=-111+lift;
+  c.save();c.translate(0,cy);
+  oval(c,0,0,22,22,p.owner?'#e3b3ff4d':'#e3b3ff24');
+  shape(c,[[0,-16],[10,-2],[1,14],[-9,0]],'#d2adff',rim,2);
+  shape(c,[[0,-15],[0,7],[-8,0]],'#fff0ff');
+  star(c,17*Math.cos(t*2),5*Math.sin(t*2),4,'#ffe2a3');c.restore();
+  c.translate(-23,0);drawPointFlag(c,p,-75);c.restore();
+}
 function drawMill(c,p) {
   c.save();c.translate(wx(p.x),wy(p.y));c.scale(scale,scale);
   shadow(c,40,11);c.strokeStyle=OUTLINE;c.lineWidth=2;
@@ -774,7 +801,7 @@ function drawDecor(c, x, y, kind) {
     const chopped=[G.player.banner?.work,G.enemy.banner?.work].some(job=>job?.kind==='tree' && job.x===x && job.y===y);
     c.rotate(chopped ? Math.sin(G.time*5)*.085 : 0);
     const ice=G.map.biome==='ice', ember=G.map.biome==='caldera';
-    const crown=ice?'#569394':ember?'#945548':'#4f9e3f', leaf=ice?'#8bbbbb':ember?'#c07956':'#5cae4a';
+    const [crown,leaf]=G.map.foliage || (ice?['#569394','#8bbbbb']:ember?['#945548','#c07956']:['#4f9e3f','#5cae4a']);
     ball(c,0,-34,22,crown);ball(c,-14,-24,13,leaf);ball(c,14,-24,13,leaf);
     if(ice){c.fillStyle='#e7f9fa';c.beginPath();c.ellipse(-2,-47,16,6,-.18,0,Math.PI*2);c.fill();}
     if(chopped){c.fillStyle='#e5bd7a';for(let i=0;i<3;i++){const f=(G.time*1.6+i*.31)%1;c.fillRect(12+23*f,-14-21*Math.sin(f*Math.PI),4,3);}}
@@ -855,27 +882,38 @@ function drawBanner(side) {
 }
 
 function drawCaptureRing(p) {
-  const holding = G.channel === p;
-  const pl = troopsNear(p, G.player);
-  // hint ring when the player's troops are in range and the point isn't theirs
-  if (p.owner !== 1 && pl > 0 && !holding) {
-    const pulse = 1 + Math.sin(performance.now() / 220) * 0.06;
-    ctx.strokeStyle = 'rgba(59,111,212,.75)'; ctx.lineWidth = 3;
-    ctx.setLineDash([8, 8]);
-    ctx.beginPath(); ctx.arc(wx(p.x), wy(p.y) - 30 * scale, 46 * scale * pulse, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,255,255,.92)';
-    ctx.font = `700 ${13 * Math.max(scale, .7)}px -apple-system, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText('hold to capture', wx(p.x), wy(p.y) + 34 * scale);
+  const holding=pointer?.site===p, friendly=troopsNear(p,G.player)>0;
+  const won=p.capturedAt!==undefined && G.time-p.capturedAt<1.2;
+  if(!holding && !won && !p.progress && (!friendly || p.owner===1))return;
+  const hostile=troopsNear(p,G.enemy)>0, x=wx(p.x), y=wy(p.y);
+  const r=Math.max(13,46*scale), cy=y-26*scale;
+  ctx.save();
+  if(p.progress>0){
+    ctx.lineWidth=Math.max(3,6*scale);ctx.strokeStyle='#362a48a8';
+    ctx.beginPath();ctx.arc(x,cy,r,0,TAU);ctx.stroke();
+    ctx.strokeStyle=p.progOwner===1?'#83e9fd':'#ff9788';
+    ctx.beginPath();ctx.arc(x,cy,r,-Math.PI/2,-Math.PI/2+TAU*p.progress/CAPTURE_TIME);ctx.stroke();
+  } else if(friendly && p.owner!==1){
+    ctx.setLineDash([4,4]);ctx.lineWidth=2;ctx.strokeStyle='#194c80';
+    ctx.beginPath();ctx.arc(x,cy,r,0,TAU);ctx.stroke();ctx.setLineDash([]);
   }
-  if (p.progress > 0) {
-    const frac = p.progress / CAPTURE_TIME;
-    ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 7 * Math.max(scale, .6);
-    ctx.beginPath(); ctx.arc(wx(p.x), wy(p.y) - 30 * scale, 46 * scale, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = p.progOwner === 1 ? '#4a8cff' : '#ff5b4b';
-    ctx.beginPath(); ctx.arc(wx(p.x), wy(p.y) - 30 * scale, 46 * scale, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
+  let label='';
+  if(won)label=p.owner===1?SITE_STYLE[p.type].name+' captured!':'Enemy captured';
+  else if(holding){
+    if(p.owner===1)label='Your '+SITE_STYLE[p.type].name.toLowerCase();
+    else if(!friendly)label='Bring troops closer';
+    else if(G.channel!==p)label='Lift and hold again';
+    else label=hostile?'Contested':'Capturing…';
   }
+  else if(friendly && p.owner!==1)label=hostile?'Contested':'Hold to capture';
+  if(label){
+    ctx.font='bold '+Math.max(11,15*scale)+'px -apple-system, sans-serif';
+    const width=ctx.measureText(label).width+14,height=Math.max(18,23*scale);
+    const top=holding?y-SITE_STYLE[p.type].height*scale-height-3:y+6*scale;
+    ctx.fillStyle='#2a253bea';ctx.beginPath();ctx.roundRect(x-width/2,top,width,height,7);ctx.fill();
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff3d6';ctx.fillText(label,x,top+height/2);
+  }
+  ctx.restore();
 }
 
 function drawTopBars() {
@@ -912,12 +950,14 @@ function draw() {
   if (!G) { ctx.fillStyle = '#79c94f'; ctx.fillRect(0, 0, VW, VH); return; }
 
   drawGround();
+  ctx.save();ctx.translate(offX,offY);ctx.scale(groundScaleX,scale);
+  paintLandmarks(ctx,G.map.biome,reducedScenery.matches?0:G.time);ctx.restore();
   drawWeather(ctx,G.map.biome,G.time);
   for (const {x,y,kind} of G.decor) drawDecor(ctx,x,y,kind);
   if(G.wall) drawIceWall(ctx,G.wall,G.time);
   drawBanner(G.enemy); drawBanner(G.player);
 
-  for (const p of G.points) ({mine:drawMine,tower:drawTower,mill:drawMill})[p.type](ctx,p);
+  for (const p of G.points) ({mine:drawMine,tower:drawTower,mill:drawMill,wizard:drawWizardTower})[p.type](ctx,p);
 
   drawCastle(ctx, G.player); drawCastle(ctx, G.enemy);
   drawHarvest(ctx,G.enemy,G.time);drawHarvest(ctx,G.player,G.time);
@@ -946,12 +986,20 @@ function draw() {
     ctx.restore();
   }
 
+  for(const blast of G.blasts){
+    const f=(G.time-blast.born)/.42, r=WIZARD_BLAST_RADIUS*(.3+.7*Math.min(1,f*2.5));
+    ctx.save();ctx.globalAlpha=Math.max(0,1-f);ctx.fillStyle='#cb8aff55';ctx.strokeStyle='#f4d7ff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(wx(blast.x),wy(blast.y),r*groundScaleX,r*scale,0,0,TAU);ctx.fill();ctx.stroke();ctx.restore();
+  }
   for (const pr of G.projectiles) {
     const t = pr.t;
     const x = pr.x0 + (pr.tx - pr.x0) * t;
     const y = pr.y0 + (pr.ty - pr.y0) * t - Math.sin(t * Math.PI) * 46;
     ctx.fillStyle = pr.color; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(wx(x), wy(y), 4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if(pr.spellOwner){
+      oval(ctx,wx(x),wy(y),Math.max(5,13*scale),Math.max(5,13*scale),'#b26bff88');
+      star(ctx,wx(x),wy(y),Math.max(4,10*scale),'#fcdeff');
+    } else {ctx.beginPath(); ctx.arc(wx(x),wy(y),4*scale,0,TAU);ctx.fill();ctx.stroke();}
   }
 
   for (const p of G.particles) {
@@ -1003,13 +1051,14 @@ function buildHud() {
     background:rgba(0,0,0,.28);border-radius:14px;padding:5px 12px;`;
   dep.appendChild(musterChip);
   hud.deployBtns = [];
-  const arrows = ['▲', '▶', '▼'];
+  const arrows = LANES.length===2 ? ['▲','▼'] : ['▲','▶','▼'];
   (G.map.laneNames || LANE_NAMES).forEach((name, i) => {
     const b = document.createElement('button');
     b.style.cssText = `background:linear-gradient(#5aa2ff,#3b6fd4);border:2.5px solid #fff;border-radius:14px;color:#fff;
       font-weight:800;font-size:13px;padding:7px 14px;cursor:pointer;box-shadow:0 3px 0 #24488f,0 5px 8px rgba(0,0,0,.25);
       display:flex;gap:6px;align-items:center;`;
     b.style.whiteSpace = 'nowrap';
+    if(G.map.foliage)b.style.background=ROUTE_INKS[i];
     b.innerHTML = `<span style="font-size:15px">${LANES.length===1 ? '▶' : arrows[i]}</span>${name.replace(' Road', '')}`;
     b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); deploy(G.player, i); });
     dep.appendChild(b);
@@ -1089,33 +1138,60 @@ function updateHud() {
 //                        INPUT
 // ============================================================
 let pointer = null;
-canvas.addEventListener('pointerdown', e => {
-  if (!G || G.over || G.paused) return;
+// Hit the drawn flag, roof, doorway, or the capture prompt in screen pixels.
+// This keeps the touch target usable even when the world is squeezed into portrait.
+function siteAt(px,py) {
+  let closest=null, best=Infinity;
+  for(const p of G.points){
+    const x=wx(p.x),base=wy(p.y),top=base-SITE_STYLE[p.type].height*scale;
+    const offsetY=py-Math.max(top,Math.min(base,py));
+    const dist=Math.hypot(px-x,offsetY);
+    const hint=p.owner!==1 && troopsNear(p,G.player)>0 && Math.abs(px-x)<=Math.max(46,62*scale)
+      && py>=base && py<=base+Math.max(25,32*scale);
+    if((dist<=Math.max(23,44*scale)||hint) && dist<best){closest=p;best=dist;}
+  }
+  return closest;
+}
+function clearPress(){
+  if(G){
+    if(G.channel?.progOwner===1)G.channel.progress=0;
+    G.channel=null;
+  }
+  pointer=null;
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(!G || G.over || G.paused || pointer || e.button!==0 || !e.isPrimary)return;
+  e.preventDefault();
+  const site=siteAt(e.clientX,e.clientY);
+  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,site};
   canvas.setPointerCapture(e.pointerId);
-  const x = sx(e.clientX), y = sy(e.clientY);
-  pointer = { x: e.clientX, y: e.clientY, moved: false };
-  // pressing a control point starts a capture channel
-  for (const p of G.points) {
-    if (Math.hypot(p.x - x, p.y - y - 20) < Math.max(POINT_TAP_RADIUS,20/scale)) { G.channel = p; pointer.onPoint = true; return; }
+  G.channel=site && site.owner!==1 && troopsNear(site,G.player)>0 ? site : null;
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!pointer || e.pointerId!==pointer.id)return;
+  if(Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>16){
+    pointer.moved=true;
+    if(pointer.site && siteAt(e.clientX,e.clientY)!==pointer.site)clearPress();
   }
 });
-canvas.addEventListener('pointermove', e => {
-  if (!pointer) return;
-  if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 16) pointer.moved = true;
-});
-function releasePointer(e) {
-  if (!pointer) return;
-  const wasOnPoint = pointer.onPoint, moved = pointer.moved;
-  pointer = null;
-  if (G) G.channel = null;
-  if (!G || G.over || wasOnPoint || moved) return;
-  // otherwise: plant the banner
-  const x = Math.max(60, Math.min(WORLD_W - 60, sx(e.clientX)));
-  const y = Math.max(100, Math.min(WORLD_H - 60, sy(e.clientY)));
+canvas.addEventListener('pointerup',e=>{
+  if(!pointer || e.pointerId!==pointer.id)return;
+  e.preventDefault();
+  const plant=!pointer.site && !pointer.moved;
+  clearPress();
+  if(!plant || !G || G.over || G.paused)return;
+  const x=Math.max(60,Math.min(WORLD_W-60,sx(e.clientX)));
+  const y=Math.max(100,Math.min(WORLD_H-60,sy(e.clientY)));
   plantBanner(G.player,x,y);
+});
+for(const event of ['pointercancel','lostpointercapture']){
+  canvas.addEventListener(event,e=>{if(pointer?.id===e.pointerId)clearPress();});
 }
-canvas.addEventListener('pointerup', releasePointer);
-canvas.addEventListener('pointercancel', () => { pointer=null; if(G) G.channel=null; });
+for(const event of ['selectstart','contextmenu','dragstart']){
+  canvas.addEventListener(event,e=>e.preventDefault());
+}
+window.addEventListener('blur',clearPress);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPress();});
 
 // ---------- Menu wiring ----------
 const progressKey = 'crimson-keep-campaign-v1';
@@ -1136,6 +1212,15 @@ function saveVictory(faction,count){
     localStorage.setItem(progressKey,JSON.stringify(progress));
   } catch { document.getElementById('saveWarning').hidden=false; }
 }
+const mapThumbnails=new Map();
+function mapThumbnail(map){
+  if(!mapThumbnails.has(map)){
+    const thumb=document.createElement('canvas');thumb.width=240;thumb.height=110;
+    const painter=thumb.getContext('2d');painter.scale(240/WORLD_W,110/WORLD_H);paintTerrain(painter,map,true);
+    mapThumbnails.set(map,thumb);
+  }
+  return mapThumbnails.get(map);
+}
 function refreshMapPicker(){
   const campaign = battleMode === 'campaign';
   const wins = progress[playerFaction];
@@ -1143,14 +1228,12 @@ function refreshMapPicker(){
   document.getElementById('mission').textContent = BATTLEFIELDS[selectedMap].mission;
   const row = document.getElementById('mapRow'); row.replaceChildren();
   BATTLEFIELDS.forEach((map,index)=>{
-    const b=document.createElement('button'), thumb=document.createElement('canvas');
+    const b=document.createElement('button');
     b.className='map-card'+(index===selectedMap?' selected':'');
     b.disabled=campaign && index>campaignFrontier();b.setAttribute('aria-pressed',String(index===selectedMap));
-    thumb.width=240;thumb.height=110;
-    const painter=thumb.getContext('2d');painter.scale(240/WORLD_W,110/WORLD_H);paintTerrain(painter,map,true);
     const name=document.createElement('strong');name.textContent=map.name;
-    const state=document.createElement('small');state.textContent=b.disabled?'Locked':campaign && index<wins?'Cleared':campaign?'Available':'Skirmish';
-    b.append(thumb,name,state); b.onclick=()=>{selectedMap=index;refreshMapPicker();};row.appendChild(b);
+    const state=document.createElement('small');state.textContent=b.disabled?'Locked':campaign && index<wins?'Cleared':campaign?'Available':map.routes.length+(map.routes.length===1?' road':' roads');
+    b.append(mapThumbnail(map),name,state); b.onclick=()=>{selectedMap=index;refreshMapPicker();};row.appendChild(b);
   });
 }
 function wireChoices(rowId, cb) {
@@ -1177,6 +1260,7 @@ startButton.addEventListener('click', startGame);
 document.getElementById('openHelp').onclick=()=>document.getElementById('help').showModal();
 document.getElementById('closeHelp').onclick=()=>document.getElementById('help').close();
 function returnToSetup() {
+  clearPress();document.body.classList.remove('in-battle');
   document.getElementById('pauseBtn').hidden=true;
   if(hud.root) hud.root.style.display='none';
   if(hud.res) hud.res.style.display='none';
@@ -1189,7 +1273,7 @@ document.getElementById('againBtn').onclick=returnToSetup;
 const pauseDialog=document.getElementById('pauseDialog');
 document.getElementById('pauseBtn').onclick=()=>{
   if(!G || G.over) return;
-  G.paused=true; G.channel=null; pointer=null; pauseDialog.showModal();
+  G.paused=true;clearPress(); pauseDialog.showModal();
 };
 pauseDialog.addEventListener('close',()=>{if(G)G.paused=false;});
 document.getElementById('resumeBtn').onclick=()=>pauseDialog.close();
