@@ -1,10 +1,10 @@
 // Bump RELEASE whenever a published asset changes.
-const RELEASE = 'campaign-1';
+const RELEASE = 'ice-bowl-2';
 const base = new URL('./', self.registration.scope);
 const prefix = 'crimson-keep:' + base.pathname + ':';
 const cacheName = prefix + RELEASE;
 const files = [
-  'index.html','keep.css','game.js','battlefields.js','miniatures.js','roster.js',
+  'index.html','keep.css','game.js','battlefields.js','scenery.js','miniatures.js','roster.js',
   'vendor/three.min.js','art/troops.png','manifest.webmanifest',
   'icon-180.png','icon-192.png','icon-512.png'
 ];

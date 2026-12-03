@@ -6,6 +6,7 @@
 const WORLD_W = 2000, WORLD_H = 1040;
 const PLAYER_POS = { x: 150, y: 520 };
 const ENEMY_POS = { x: 1850, y: 520 };
+const GUARD_RADIUS = 345;          // radius around the muster ground, covering all road entrances
 const MUSTER_DIST = 150;          // staging area offset from castle
 const CASTLE_ZONE = 80;           // end-of-lane distance that counts as "at the castle"
 
@@ -64,6 +65,40 @@ const FACTIONS = {
       { id: 'troll',    name: 'Siege Troll',  art: 'troll',     tier: 3, cost: 340, cd: 6.5, hp: 520, dps: 40, speed: 26, range: 40,  size: 22, siege: 2.5 },
     ],
   },
+  zombies: {
+    label: 'Zombies', tint: '#90c460', shot: '#a9e77d',
+    mods: {hp:1.12, dmg:1, speed:.88},
+    units: [
+      {id:'shambler', name:'Shambler', role:'Biting infantry · life steal', tier:1, cost:45, cd:1.0, hp:115, dps:18, speed:49, range:34, size:15, drain:.18},
+      {id:'spitter', name:'Spore Spitter', role:'Ranged spore thrower', tier:1, cost:80, cd:1.6, hp:81, dps:20, speed:45, range:172, size:14, projectile:true},
+      {id:'gravedigger', name:'Gravedigger', role:'Armored shovel fighter · life steal', tier:2, cost:160, cd:2.7, hp:256, dps:35, speed:45, range:41, size:17, drain:.26},
+      {id:'stitcher', name:'Stitch Witch', role:'Graveyard healer', tier:2, cost:145, cd:3.1, hp:100, dps:0, speed:42, range:170, size:15, healer:true, heal:22},
+      {id:'colossus', name:'Grave Golem', role:'Heavy siege brute · life steal', tier:3, cost:305, cd:5.8, hp:455, dps:42, speed:27, range:44, size:22, siege:2.1, drain:.13},
+    ],
+  },
+  fairies: {
+    label:'Fairies', tint:'#db83bd', shot:'#f2acd9',
+    mods:{hp:.88,dmg:1,speed:1.24},
+    units:[
+      {id:'duelist', name:'Thorn Fencer', role:'Fast thornblade infantry', tier:1, cost:52, cd:1.0, hp:105, dps:22, speed:62, range:37, size:14},
+      {id:'dewdart', name:'Dew Archer', role:'Winged ranged scout', tier:1, cost:82, cd:1.5, hp:76, dps:19, speed:58, range:204, size:14, projectile:true},
+      {id:'warden', name:'Briar Warden', role:'Heavy leaf-shield guard', tier:2, cost:165, cd:2.6, hp:275, dps:32, speed:54, range:39, size:17},
+      {id:'bloom', name:'Bloom Tender', role:'Fast blossom healer', tier:2, cost:140, cd:3.0, hp:85, dps:0, speed:57, range:196, size:14, healer:true, heal:24},
+      {id:'moonmoth', name:'Moon Moth', role:'Winged siege caster', tier:3, cost:290, cd:5.4, hp:174, dps:40, speed:47, range:216, size:20, projectile:true, siege:2.1},
+    ],
+  },
+  astronauts: {
+    label:'Astronauts', tint:'#62d4ef', shot:'#69e6ff',
+    mods:{hp:1,dmg:1,speed:1},
+    units:[
+      {id:'cadet', name:'Mag Cadet', role:'Armored baton infantry', tier:1, cost:65, cd:1.2, hp:152, dps:21, speed:51, range:38, size:15},
+      {id:'photon', name:'Photon Scout', role:'Long-range pulse rifle', tier:1, cost:96, cd:1.7, hp:83, dps:21, speed:51, range:220, size:14, projectile:true},
+      {id:'orbit', name:'Orbit Guard', role:'Heavy powered gauntlets', tier:2, cost:188, cd:3.0, hp:325, dps:36, speed:48, range:44, size:18},
+      {id:'medic', name:'Field Medic', role:'Medical beam specialist', tier:2, cost:155, cd:3.2, hp:105, dps:0, speed:49, range:187, size:15, healer:true, heal:23},
+      {id:'walker', name:'Lunar Walker', role:'Long-range siege mech', tier:3, cost:345, cd:6.1, hp:300, dps:47, speed:30, range:265, size:21, projectile:true, siege:2.35},
+    ],
+  },
+
 };
 
 const UPGRADES = [{ cost: 280, label: 'Stronghold II' }, { cost: 560, label: 'Stronghold III' }];
@@ -91,7 +126,7 @@ function makeControlPoints(map) {
 // halt short of a control point the unit's side doesn't own
 function marchLimit(u) {
   const p = G.points[u.lane];
-  if (p.owner === u.side.dir) return Infinity;
+  if (!p || p.owner === u.side.dir) return Infinity;
   const lane = LANES[u.lane];
   const sOwn = u.side.dir === 1 ? p.s : lane.total - p.s;
   const haltAt = sOwn - 55 - (u.id % 3) * 15;
@@ -123,7 +158,7 @@ function newSide(dir, factionKey) {
     level: 1, banner: null, cooldowns: {}, towerCd: 0,
     x: pos.x, y: pos.y,
     musterX: pos.x + dir * MUSTER_DIST, musterY: pos.y,
-    spent: 0, unitsBuilt: 0,
+    spent: 0, unitsBuilt: 0, iceColumns: {front:0, back:0},
   };
 }
 
@@ -135,17 +170,24 @@ function startGame() {
   const terrain = document.createElement('canvas');
   terrain.width = WORLD_W; terrain.height = WORLD_H;
   paintTerrain(terrain.getContext('2d'),map);
+  const rivals = Object.keys(FACTIONS).filter(key => key !== playerFaction);
+  // A campaign stage has a consistent rival. Skirmishes draw a new opponent.
+  const rival = battleMode === 'campaign' ? rivals[selectedMap % rivals.length] : rivals[Math.floor(Math.random()*rivals.length)];
   G = {
     map, terrain, mode: battleMode, mapIndex: selectedMap,
     player: newSide(1, playerFaction),
-    enemy: newSide(-1, playerFaction === 'humans' ? 'orcs' : 'humans'),
+    enemy: newSide(-1, rival),
     units: [], projectiles: [], particles: [],
     points: makeControlPoints(map),
+    decor: DECOR.map(([x,y,kind])=>({x,y,kind:map.biome==='caldera' && kind!=='tree' ? 'rock' : kind})),
+    wall: map.wallHP ? {isWall:true,x:WORLD_W/2,y:520,halfWidth:34,hp:map.wallHP,maxHp:map.wallHP,dead:false,brokenAt:0} : null,
+    draftIn: map.draftInterval,
     time: 0, over: false,
     aiThink: 2, aiBanner: 4, aiDeploy: 6,
     diff: DIFF[difficulty],
     channel: null,               // control point the player is holding
   };
+  if (G.wall) { G.player.gold = 220; G.enemy.gold = 220; }
   buildHud();
   document.getElementById('menu').classList.add('hidden');
   document.getElementById('end').classList.add('hidden');
@@ -156,11 +198,12 @@ let unitSeq = 0;
 function spawnUnit(side, def) {
   const m = side.faction.mods;
   const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 45;
+  const homeX = side.musterX + Math.cos(a)*r, homeY = side.musterY + Math.sin(a)*r*.6;
   G.units.push({
     id: ++unitSeq, side, def,
     staged: true, lane: -1, prog: 0,
     lat: (Math.random() * 2 - 1) * 16,          // lateral offset on the road
-    x: side.musterX + Math.cos(a) * r, y: side.musterY + Math.sin(a) * r * 0.6,
+    x:homeX, y:homeY, homeX, homeY, facing:side.dir,
     hp: def.hp * m.hp, maxHp: def.hp * m.hp,
     dps: def.dps * m.dmg, speed: def.speed * m.speed,
     atkCd: 0, flash: 0, bob: Math.random() * 10, moving: false,
@@ -193,10 +236,17 @@ function stagedCount(side) {
 }
 
 function deploy(side, laneIdx) {
+  if (!LANES[laneIdx]) return;
   let i = 0;
   for (const u of G.units) {
     if (u.side !== side || !u.staged) continue;
-    u.staged = false; u.lane = laneIdx;
+    u.staged = false; u.lane = laneIdx; u.facing = side.dir;
+    if (G.wall) {
+      const line = u.def.projectile || u.def.healer ? 'back' : 'front';
+      const slot = side.iceColumns[line]++;
+      u.iceRank = Math.floor(slot / 9) % 6;
+      u.lat = ((slot * 4) % 9 - 4) * 14;
+    }
     u.prog = -(i++) * 22 * Math.random();   // stagger the column
   }
 }
@@ -211,16 +261,92 @@ function unitWorldPos(u) {
 }
 
 // ---------- Simulation ----------
+function plantBanner(side,x,y) {
+  if (G.wall && !G.wall.dead) {
+    x = side.dir === 1 ? Math.min(x,G.wall.x-G.wall.halfWidth) : Math.max(x,G.wall.x+G.wall.halfWidth);
+  }
+  const tree = G.decor.find(d => d.kind==='tree' && Math.hypot(x-d.x,y-(d.y-25)) <= 64);
+  const nearKeep = Math.hypot(x-side.x,y-side.y) < BANNER_HARVEST_DIST;
+  const work = tree ? {kind:'tree',x:tree.x,y:tree.y} : nearKeep ? {kind:'keep',x:side.x,y:side.y} : null;
+  side.banner = {x:tree ? tree.x : x, y:tree ? tree.y : y, work};
+}
+
 function harvestRate(side) {
-  let boost = 1;
-  if (side.banner && Math.hypot(side.banner.x - side.x, side.banner.y - side.y) < BANNER_HARVEST_DIST) boost = HARVEST_BOOST;
-  let gold = BASE_GOLD_RATE * boost, wood = BASE_WOOD_RATE * boost;
+  const work = side.banner?.work?.kind;
+  let gold = BASE_GOLD_RATE * (work === 'keep' ? HARVEST_BOOST : 1);
+  let wood = BASE_WOOD_RATE * (work ? HARVEST_BOOST : 1);
   for (const p of G.points) {
     if (p.owner !== side.dir) continue;
     if (p.type === 'mine') gold += MINE_GOLD_RATE;
     if (p.type === 'mill') wood += 2.5;
   }
   return { gold, wood };
+}
+
+function walkTo(u,x,y,dt,stop=0) {
+  const dx=x-u.x, dy=y-u.y, dist=Math.hypot(dx,dy);
+  const step=Math.min(u.speed*dt,dist-stop);
+  if (step<=0.01) return;
+  u.x+=dx*step/dist; u.y+=dy*step/dist; u.moving=true;
+  if(Math.abs(dx)>3) u.facing=Math.sign(dx);
+}
+
+function nearestFoe(u,atHome=false) {
+  let target=null, distance=Infinity;
+  for(const foe of G.units) {
+    if(foe.side===u.side || foe.hp<=0) continue;
+    if(atHome && (foe.staged || Math.hypot(foe.x-u.side.musterX,foe.y-u.side.musterY)>GUARD_RADIUS)) continue;
+    const dx=foe.x-u.x, dy=foe.y-u.y, squared=dx*dx+dy*dy;
+    if(squared<distance){distance=squared;target=foe;}
+  }
+  return {target,distance:Math.sqrt(distance)};
+}
+
+function healNearby(u,dt) {
+  let target=null, worst=.999;
+  for(const ally of G.units) {
+    if(ally.side!==u.side || ally===u || ally.hp<=0) continue;
+    const frac=ally.hp/ally.maxHp;
+    if(frac<worst && Math.hypot(ally.x-u.x,ally.y-u.y)<=u.def.range){worst=frac;target=ally;}
+  }
+  if(!target) return false;
+  u.fighting=true; target.hp=Math.min(target.maxHp,target.hp+u.def.heal*dt);
+  if(Math.random()<dt*6) spark(target.x,target.y-26,'#7CFC98');
+  return true;
+}
+
+function guardKeep(u,dt) {
+  if(u.def.healer) {
+    if(healNearby(u,dt)) return;
+    const wounded=G.units.find(ally=>ally.side===u.side && ally!==u && ally.hp>0 && ally.hp<ally.maxHp*.999 &&
+      Math.hypot(ally.x-u.side.musterX,ally.y-u.side.musterY)<GUARD_RADIUS);
+    if(wounded){walkTo(u,wounded.x,wounded.y,dt,u.def.range*.9);return;}
+  } else {
+    const {target,distance}=nearestFoe(u,true);
+    if(target) {
+      if(Math.abs(target.x-u.x)>2) u.facing=Math.sign(target.x-u.x);
+      if(distance<=u.def.range+.1){u.fighting=true;attack(u,target,dt);}
+      else walkTo(u,target.x,target.y,dt,u.def.range*.93);
+      return;
+    }
+  }
+  walkTo(u,u.homeX,u.homeY,dt);
+  if(!u.moving) u.facing=u.side.dir;
+}
+
+function besiegeWall(u,dt) {
+  const wall=G.wall;
+  const distanceToFace=LANES[0].total/2-wall.halfWidth;
+  const reach=u.def.healer ? 125 : u.def.range;
+  const rank=u.iceRank || 0;
+  // Melee files fan out along the face. The deeper ranks remain within striking reach.
+  const standAt=distanceToFace-reach*(.67+rank*.056);
+  if(u.prog<standAt) {
+    u.prog=Math.min(standAt,u.prog+u.speed*dt);u.moving=true;
+  }
+  Object.assign(u,unitWorldPos(u));
+  if(u.def.healer) { healNearby(u,dt);return; }
+  if(distanceToFace-u.prog<=reach+.5) {u.fighting=true;attack(u,wall,dt);}
 }
 
 let lastDt = 1 / 60;
@@ -237,12 +363,20 @@ function update(dt) {
     side.towerCd = Math.max(0, side.towerCd - dt);
   }
 
+  if(G.wall && !G.wall.dead) {
+    G.draftIn-=dt;
+    if(G.draftIn<=0){
+      G.draftIn+=G.map.draftInterval;
+      for(const side of [G.player,G.enemy]) spawnUnit(side,side.faction.units[0]);
+    }
+  }
   aiUpdate(dt);
 
   // banner auras
   for (const side of [G.player, G.enemy]) {
     if (!side.banner) continue;
     for (const u of G.units) {
+      if (G.wall && !G.wall.dead && u.side !== side) continue;
       if (Math.hypot(u.x - side.banner.x, u.y - side.banner.y) > BANNER_RADIUS) continue;
       if (u.side === side) u.hp = Math.min(u.maxHp, u.hp + BANNER_HEAL * dt);
       else { u.hp -= BANNER_BURN * dt; u.flash = Math.max(u.flash, 0.15); }
@@ -256,46 +390,24 @@ function update(dt) {
     u.moving = false; u.fighting = false;
     const foeSide = u.side === G.player ? G.enemy : G.player;
 
-    if (u.staged) {  // mill about the muster ground
-      const dx = u.side.musterX - u.x, dy = u.side.musterY - u.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 60) { u.x += dx / d * 20 * dt; u.y += dy / d * 20 * dt; }
-      continue;
-    }
-
+    if(u.hp<=0) continue;
+    if(u.staged){guardKeep(u,dt);continue;}
     const lane = LANES[u.lane];
+    u.facing = u.side.dir;
+    if(G.wall && !G.wall.dead){besiegeWall(u,dt);continue;}
 
-    if (u.def.healer) {
-      let target = null, worst = 0.999;
-      for (const a of G.units) {
-        if (a.side !== u.side || a === u || a.staged) continue;
-        const frac = a.hp / a.maxHp;
-        if (frac < worst && Math.hypot(a.x - u.x, a.y - u.y) < u.def.range) { worst = frac; target = a; }
+    if(u.def.healer) {
+      if(!healNearby(u,dt) && u.prog<lane.total-180) {
+        const next=Math.min(u.prog+u.speed*.85*dt,marchLimit(u));
+        u.moving=next>u.prog; u.prog=next;
       }
-      if (target) {
-        u.fighting = true;
-        target.hp = Math.min(target.maxHp, target.hp + u.def.heal * dt);
-        if (Math.random() < dt * 6) spark(target.x, target.y - 26, '#7CFC98');
-      } else if (u.prog < lane.total - 180) {
-        const np = Math.min(u.prog + u.speed * 0.85 * dt, marchLimit(u));
-        u.moving = np > u.prog;
-        u.prog = np;
-      }
-      const hp = unitWorldPos(u); u.x = hp.x; u.y = hp.y;
-      continue;
+      Object.assign(u,unitWorldPos(u));continue;
     }
-
-    // nearest deployed foe
-    let target = null, best = Infinity;
-    for (const e of G.units) {
-      if (e.side === u.side || e.staged) continue;
-      const d = Math.hypot(e.x - u.x, e.y - u.y);
-      if (d < best) { best = d; target = e; }
-    }
-
+    const {target,distance:best}=nearestFoe(u);
     const atCastle = u.prog >= lane.total - CASTLE_ZONE;
     if (target && best <= u.def.range) {
       u.fighting = true;
+      if(Math.abs(target.x-u.x)>2) u.facing=Math.sign(target.x-u.x);
       attack(u, target, dt);
     } else if (atCastle) {
       u.fighting = true;
@@ -305,9 +417,19 @@ function update(dt) {
       // halt at unclaimed points — unless a foe is close enough to charge
       let limit = marchLimit(u);
       if (target && best < 160) limit = Infinity;
-      const np = Math.min(u.prog + u.speed * dt, limit);
-      u.moving = np > u.prog;
-      u.prog = np;
+      // Melee files close sideways on nearby fighters on the wide ice road.
+      const closeRanks = G.wall && target && best<150 && !u.def.projectile;
+      if(closeRanks) {
+        const step=Math.min(u.speed*dt,best-u.def.range*.95);
+        u.lat+=(target.y-u.y)*step/best;
+        u.prog=Math.max(0,Math.min(lane.total,u.prog+u.side.dir*(target.x-u.x)*step/best));
+        u.facing=target.x<u.x ? -1 : 1;
+        u.moving=true;
+      } else {
+        const next=Math.min(u.prog+u.speed*dt,limit);
+        u.moving=next>u.prog;
+        u.prog=next;
+      }
     }
     const wp = unitWorldPos(u); u.x = wp.x; u.y = wp.y;
   }
@@ -349,7 +471,7 @@ function update(dt) {
     if (pr.t >= 1) {
       pr.dead = true;
       if (pr.target && !pr.target.dead) {
-        pr.target.hp -= pr.dmg; pr.target.flash = 0.18;
+        dealDamage(pr.target,pr.dmg);
         spark(pr.target.x, pr.target.y - 20, pr.color);
       }
     } else if (pr.target) { pr.tx = pr.target.x; pr.ty = pr.target.y - 20; }
@@ -366,16 +488,27 @@ function update(dt) {
   else if (G.enemy.castleHp <= 0) endGame(true);
 }
 
+function dealDamage(target,damage) {
+  target.hp=Math.max(0,target.hp-damage);
+  if(!target.isWall){target.flash=.18;return;}
+  if(target.hp===0 && !target.dead){
+    target.dead=true;target.brokenAt=G.time;
+    burst(target.x,target.y-45,'#c9f8ff',45,'ice');
+  }
+}
+
 function attack(u, target, dt) {
+  const power=u.dps*(target.isWall ? u.def.siege || 1 : 1);
   if (u.def.projectile) {
     if (u.atkCd <= 0) {
       u.atkCd = 0.9;
-      fireProjectile(u.x, u.y - 18, target, u.dps * 0.9, u.side === G.player ? '#9ecbff' : '#ffb59e');
+      fireProjectile(u.x, u.y - 18, target, power * .9, u.side.faction.shot || (u.side === G.player ? '#9ecbff' : '#ffb59e'));
     }
   } else {
-    target.hp -= u.dps * dt;
-    target.flash = Math.max(target.flash, 0.12);
-    if (Math.random() < dt * 4) spark((u.x + target.x) / 2, u.y - 16, '#ffe27a');
+    const damage=Math.min(power*dt,target.hp);
+    dealDamage(target,damage);
+    if(u.def.drain && !target.isWall) u.hp=Math.min(u.maxHp,u.hp+damage*u.def.drain);
+    if (Math.random() < dt * 4) spark((u.x + target.x) / 2, u.y - 16, target.isWall?'#beefff':'#ffe27a');
   }
 }
 
@@ -441,12 +574,12 @@ function aiUpdate(dt) {
   if (G.aiDeploy <= 0 && stagedCount(ai) >= G.diff.wave) {
     G.aiDeploy = 6 + Math.random() * 6;
     // favor the lane where the player is pushing hardest; otherwise pick one at random
-    const pressure = [0, 0, 0];
+    const pressure = LANES.map(()=>0);
     for (const u of G.units) if (u.side === G.player && !u.staged) pressure[u.lane]++;
     let laneIdx;
     const maxP = Math.max(...pressure);
     if (maxP >= 3 && Math.random() < 0.55) laneIdx = pressure.indexOf(maxP);
-    else laneIdx = Math.floor(Math.random() * 3);
+    else laneIdx = Math.floor(Math.random() * LANES.length);
     deploy(ai, laneIdx);
   }
 
@@ -455,9 +588,9 @@ function aiUpdate(dt) {
     const mine = G.units.filter(u => u.side === ai && !u.staged);
     const foes = G.units.filter(u => u.side !== ai && !u.staged);
     const wounded = mine.filter(u => u.hp < u.maxHp * 0.7);
-    if (wounded.length >= 3) { const c = wounded[Math.floor(wounded.length / 2)]; ai.banner = { x: c.x, y: c.y }; }
-    else if (foes.length >= 4) { const c = foes[Math.floor(foes.length / 2)]; ai.banner = { x: c.x, y: c.y }; }
-    else ai.banner = { x: ai.x - 80 * ai.dir, y: ai.y };
+    if (wounded.length >= 3) { const c = wounded[Math.floor(wounded.length / 2)]; plantBanner(ai,c.x,c.y); }
+    else if (foes.length >= 4) { const c = foes[Math.floor(foes.length / 2)]; plantBanner(ai,c.x,c.y); }
+    else plantBanner(ai,ai.x - 80*ai.dir,ai.y);
   }
 }
 
@@ -465,9 +598,9 @@ function aiUpdate(dt) {
 function spark(x, y, color) {
   G.particles.push({ x, y, vx: (Math.random() - .5) * 90, vy: -60 - Math.random() * 60, life: .4 + Math.random() * .3, color, r: 2 + Math.random() * 2 });
 }
-function burst(x, y, color, n) {
+function burst(x, y, color, n, kind='dust') {
   for (let i = 0; i < n; i++)
-    G.particles.push({ x, y, vx: (Math.random() - .5) * 240, vy: -140 * Math.random() - 40, life: .5 + Math.random() * .5, color, r: 2 + Math.random() * 3 });
+    G.particles.push({ x, y, vx: (Math.random() - .5) * 240, vy: -140 * Math.random() - 40, life: .5 + Math.random() * .5, kind, color, r: 2 + Math.random() * 3 });
 }
 
 function endGame(won) {
@@ -516,11 +649,14 @@ function lighten(hex, amt) {
 }
 
 // --- castles ---
+const CASTLE_PALETTES = {
+  humans:['#d9dbe4','#b7bac7','#c1272d'], orcs:['#b8a98e','#98876b','#e07b2a'],
+  zombies:['#a8ae9a','#626974','#674b77'], fairies:['#f7e7c5','#c89eb0','#b15e94'],
+  astronauts:['#d5e4ec','#798aa1','#33869e']
+};
 function drawCastle(c, side) {
-  const human = side.factionKey === 'humans';
-  const wall = human ? '#d9dbe4' : '#b8a98e';
-  const wallDark = human ? '#b7bac7' : '#98876b';
-  const roof = human ? '#c1272d' : '#e07b2a';
+  const palette = CASTLE_PALETTES[side.factionKey];
+  const [wall,wallDark,roof]=palette;
   const flip = side.dir === -1;
   c.save();
   c.translate(wx(side.x), wy(side.y));
@@ -565,7 +701,7 @@ function drawCastle(c, side) {
   c.beginPath(); c.moveTo(0, -kh - 66); c.quadraticCurveTo(20, -kh - 62, 30, -kh - 56); c.quadraticCurveTo(18, -kh - 54, 0, -kh - 48); c.closePath();
   c.fill(); c.lineWidth = 1.5; c.stroke();
   // orc spikes on walls
-  if (!human) {
+  if (side.factionKey==='orcs') {
     c.fillStyle = '#5a4a32';
     for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(i * 20 - 4, -80); c.lineTo(i * 20, -96); c.lineTo(i * 20 + 4, -80); c.closePath(); c.fill(); }
   }
@@ -635,8 +771,13 @@ function drawDecor(c, x, y, kind) {
   if (kind === 'tree') {
     shadow(c, 24, 8);
     c.fillStyle = '#8a5a2a'; c.fillRect(-4, -16, 8, 16); c.strokeRect(-4, -16, 8, 16);
-    ball(c, 0, -34, 22, '#4f9e3f');
-    ball(c, -14, -24, 13, '#5cae4a'); ball(c, 14, -24, 13, '#5cae4a');
+    const chopped=[G.player.banner?.work,G.enemy.banner?.work].some(job=>job?.kind==='tree' && job.x===x && job.y===y);
+    c.rotate(chopped ? Math.sin(G.time*5)*.085 : 0);
+    const ice=G.map.biome==='ice', ember=G.map.biome==='caldera';
+    const crown=ice?'#569394':ember?'#945548':'#4f9e3f', leaf=ice?'#8bbbbb':ember?'#c07956':'#5cae4a';
+    ball(c,0,-34,22,crown);ball(c,-14,-24,13,leaf);ball(c,14,-24,13,leaf);
+    if(ice){c.fillStyle='#e7f9fa';c.beginPath();c.ellipse(-2,-47,16,6,-.18,0,Math.PI*2);c.fill();}
+    if(chopped){c.fillStyle='#e5bd7a';for(let i=0;i<3;i++){const f=(G.time*1.6+i*.31)%1;c.fillRect(12+23*f,-14-21*Math.sin(f*Math.PI),4,3);}}
   } else if (kind === 'bush') {
     shadow(c, 16, 6);
     ball(c, 0, -8, 12, '#5cae4a'); ball(c, -9, -5, 8, '#4f9e3f'); ball(c, 9, -5, 8, '#4f9e3f');
@@ -706,7 +847,7 @@ function drawBanner(side) {
   ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2.4;
   ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(0, -30); ctx.stroke();
   ctx.fillStyle = own ? '#3b6fd4' : '#c1272d';
-  const wave = Math.sin(performance.now() / 180) * 3;
+  const wave = Math.sin(G.time*5.5) * 3;
   ctx.beginPath(); ctx.moveTo(0, -30); ctx.quadraticCurveTo(14, -28 + wave, 24, -24 + wave);
   ctx.quadraticCurveTo(13, -21 + wave, 0, -17); ctx.closePath(); ctx.fill();
   ctx.lineWidth = 1.4; ctx.stroke();
@@ -771,19 +912,19 @@ function draw() {
   if (!G) { ctx.fillStyle = '#79c94f'; ctx.fillRect(0, 0, VW, VH); return; }
 
   drawGround();
-  for (const [x,y,kind] of DECOR) {
-    const feature = G.map.biome === 'caldera' ? 'rock' : kind;
-    drawDecor(ctx,x,y,feature);
-  }
+  drawWeather(ctx,G.map.biome,G.time);
+  for (const {x,y,kind} of G.decor) drawDecor(ctx,x,y,kind);
+  if(G.wall) drawIceWall(ctx,G.wall,G.time);
   drawBanner(G.enemy); drawBanner(G.player);
 
   for (const p of G.points) ({mine:drawMine,tower:drawTower,mill:drawMill})[p.type](ctx,p);
 
   drawCastle(ctx, G.player); drawCastle(ctx, G.enemy);
+  drawHarvest(ctx,G.enemy,G.time);drawHarvest(ctx,G.player,G.time);
 
   // units, painter's order
   const sorted = [...G.units].sort((a, b) => a.y - b.y);
-  const now = performance.now() / 1000;
+  const now = G.time;
   for (const u of sorted) {
     ctx.save();
     ctx.translate(wx(u.x), wy(u.y));
@@ -791,12 +932,12 @@ function draw() {
     const anim = u.fighting ? 'attack' : u.moving ? 'walk' : 'idle';
     ctx.fillStyle = u.side === G.player ? '#345f9d99' : '#963d4499';
     ctx.beginPath();ctx.ellipse(0,0,u.def.size*1.04,u.def.size*.35,0,0,Math.PI*2);ctx.fill();
-    TroopArt.draw(ctx,u.def.art,0,0,u.def.size*4.15,anim,now+u.bob,u.side.dir===-1);
+    TroopArt.draw(ctx,u.def.art || u.def.id,0,0,u.def.size*4.15,anim,now+u.bob,u.facing===-1);
     if (u.flash > 0) {
       ctx.fillStyle = `rgba(255,60,40,${u.flash * 1.8})`;
       ctx.beginPath(); ctx.arc(0, -16, u.def.size + 6, 0, Math.PI * 2); ctx.fill();
     }
-    if (u.hp < u.maxHp && !u.staged) {
+    if (u.hp < u.maxHp) {
       const w = 26;
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(-w / 2, -u.def.size * 3.35 - 6, w, 4);
       ctx.fillStyle = u.side === G.player ? '#4ade80' : '#ff5b4b';
@@ -816,7 +957,10 @@ function draw() {
   for (const p of G.particles) {
     ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 2));
     ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(wx(p.x), wy(p.y), p.r * scale, 0, Math.PI * 2); ctx.fill();
+    if(p.kind==='ice'){
+      ctx.save();ctx.translate(wx(p.x),wy(p.y));ctx.rotate(p.life*4+p.vx);
+      const r=p.r*scale;terrainPath(ctx,[[-r,-3*r],[2*r,0],[0,2*r],[-r,r]]);ctx.closePath();ctx.fill();ctx.restore();
+    } else {ctx.beginPath();ctx.arc(wx(p.x),wy(p.y),p.r*scale,0,Math.PI*2);ctx.fill();}
   }
   ctx.globalAlpha = 1;
 
@@ -860,13 +1004,13 @@ function buildHud() {
   dep.appendChild(musterChip);
   hud.deployBtns = [];
   const arrows = ['▲', '▶', '▼'];
-  LANE_NAMES.forEach((name, i) => {
+  (G.map.laneNames || LANE_NAMES).forEach((name, i) => {
     const b = document.createElement('button');
     b.style.cssText = `background:linear-gradient(#5aa2ff,#3b6fd4);border:2.5px solid #fff;border-radius:14px;color:#fff;
       font-weight:800;font-size:13px;padding:7px 14px;cursor:pointer;box-shadow:0 3px 0 #24488f,0 5px 8px rgba(0,0,0,.25);
       display:flex;gap:6px;align-items:center;`;
     b.style.whiteSpace = 'nowrap';
-    b.innerHTML = `<span style="font-size:15px">${arrows[i]}</span>${name.replace(' Road', '')}`;
+    b.innerHTML = `<span style="font-size:15px">${LANES.length===1 ? '▶' : arrows[i]}</span>${name.replace(' Road', '')}`;
     b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); deploy(G.player, i); });
     dep.appendChild(b);
     hud.deployBtns.push(b);
@@ -888,7 +1032,7 @@ function buildHud() {
       <div class="lock" style="position:absolute;inset:0;background:rgba(58,42,20,.55);display:none;color:#fff;font-weight:800;
         font-size:11px;align-items:center;justify-content:center;text-align:center">Tier ${def.tier}</div>`;
     b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); tryBuy(G.player, def); });
-    b.querySelector('.troopPortrait').appendChild(TroopArt.portrait(def.art));
+    b.querySelector('.troopPortrait').appendChild(TroopArt.portrait(def.art || def.id));
     bar.appendChild(b);
     hud.unitBtns.push({ btn: b, def, veil: b.querySelector('.cdveil'), lock: b.querySelector('.lock') });
   }
@@ -912,8 +1056,11 @@ function updateHud() {
   document.getElementById('hudGold').textContent = Math.floor(p.gold);
   document.getElementById('hudWood').textContent = Math.floor(p.wood);
 
+  const job=p.banner?.work?.kind;
+  document.getElementById('hudGold').style.color=job==='keep'?'#ffe18b':'';
+  document.getElementById('hudWood').style.color=job?'#d3f6ae':'';
   const n = stagedCount(p);
-  document.getElementById('musterChip').textContent = `Mustered: ${n}`;
+  document.getElementById('musterChip').textContent = G.wall && !G.wall.dead ? `Mustered: ${n} · Draft ${Math.ceil(G.draftIn)}s` : `Mustered: ${n}`;
   for (const b of hud.deployBtns) {
     b.style.opacity = n > 0 ? 1 : 0.45;
     b.style.pointerEvents = n > 0 ? 'auto' : 'none';
@@ -965,14 +1112,14 @@ function releasePointer(e) {
   // otherwise: plant the banner
   const x = Math.max(60, Math.min(WORLD_W - 60, sx(e.clientX)));
   const y = Math.max(100, Math.min(WORLD_H - 60, sy(e.clientY)));
-  G.player.banner = { x, y };
+  plantBanner(G.player,x,y);
 }
 canvas.addEventListener('pointerup', releasePointer);
 canvas.addEventListener('pointercancel', () => { pointer=null; if(G) G.channel=null; });
 
 // ---------- Menu wiring ----------
 const progressKey = 'crimson-keep-campaign-v1';
-let progress = {humans:0,orcs:0};
+let progress = Object.fromEntries(Object.keys(FACTIONS).map(key=>[key,0]));
 try {
   const stored = JSON.parse(localStorage.getItem(progressKey));
   for (const faction of Object.keys(progress)) {
@@ -1000,7 +1147,7 @@ function refreshMapPicker(){
     b.className='map-card'+(index===selectedMap?' selected':'');
     b.disabled=campaign && index>campaignFrontier();b.setAttribute('aria-pressed',String(index===selectedMap));
     thumb.width=240;thumb.height=110;
-    const painter=thumb.getContext('2d');painter.scale(240/WORLD_W,110/WORLD_H);paintTerrain(painter,map);
+    const painter=thumb.getContext('2d');painter.scale(240/WORLD_W,110/WORLD_H);paintTerrain(painter,map,true);
     const name=document.createElement('strong');name.textContent=map.name;
     const state=document.createElement('small');state.textContent=b.disabled?'Locked':campaign && index<wins?'Cleared':campaign?'Available':'Skirmish';
     b.append(thumb,name,state); b.onclick=()=>{selectedMap=index;refreshMapPicker();};row.appendChild(b);

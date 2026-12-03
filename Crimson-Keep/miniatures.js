@@ -23,6 +23,21 @@ const Miniatures = (() => {
     berserker: {cloth:red, skin:'#6d995a', orc:true, crest:true, weapon:'axes'},
     warlock: {cloth:'#77448d', skin:'#92ab61', orc:true, hood:true, robe:true, weapon:'moon'},
     troll: {cloth:'#6f5651', skin:'#639286', orc:true, giant:true, weapon:'club'},
+    shambler: {kin:'undead',cloth:'#766180',skin:'#94bd88',weapon:'claws'},
+    spitter: {kin:'undead',cloth:'#95682f',skin:'#bdc967',weapon:'spores'},
+    gravedigger: {kin:'undead',cloth:'#665655',skin:'#87a392',weapon:'spade'},
+    stitcher: {kin:'undead',cloth:'#633968',skin:'#a5ad98',weapon:'needle',robe:true},
+    colossus: {kin:'undead',cloth:'#666c77',skin:'#7aabc0',weapon:'stone'},
+    duelist: {kin:'fae',cloth:'#7ba846',skin:'#dfaa84',wing:'#a8ecca',weapon:'thorn'},
+    dewdart: {kin:'fae',cloth:'#3c91a4',skin:'#a76d58',wing:'#a4e8fc',weapon:'bow'},
+    warden: {kin:'fae',cloth:'#57773e',skin:'#bb805a',wing:'#c4d76d',weapon:'thorn',shield:true},
+    bloom: {kin:'fae',cloth:'#b95e84',skin:'#e8ac86',wing:'#ffaec8',weapon:'flower',robe:true},
+    moonmoth: {kin:'fae',cloth:'#6960aa',skin:'#c6afcd',wing:'#c8b7fa',weapon:'moon'},
+    cadet: {kin:'space',cloth:'#e3e4d4',skin:'#566c75',accent:'#f8ad44',weapon:'baton'},
+    photon: {kin:'space',cloth:'#477987',skin:'#3d6085',accent:'#76e6ff',weapon:'blaster'},
+    orbit: {kin:'space',cloth:'#bf7455',skin:'#665b7a',accent:'#ffbc58',weapon:'gauntlet'},
+    medic: {kin:'space',cloth:'#b8d9c9',skin:'#578186',accent:'#57c99d',weapon:'medikit'},
+    walker: {kin:'space',cloth:'#647a94',skin:'#294c6d',accent:'#9eeaf3',weapon:'launcher'},
   };
   function group(parent,x=0,y=0,z=0) {
     const g=new T.Group(); parent.add(g); g.position.set(x,y,z); return g;
@@ -71,6 +86,39 @@ const Miniatures = (() => {
       part(w,'gem',gem,0,1.01,.035,.15,.21,.14);
       part(w,'oval',gold,0,.74,0,.1,.06,.1);
     }
+    if(s.weapon==='claws') {
+      for(const offset of [-.09,0,.09]) rod(w,ivory,[offset,0,.02],[offset,.19,.20],.044,0);
+    }
+    if(s.weapon==='spores'){
+      for(const [x,y,z,r] of [[0,.18,0,.20],[-.11,.33,.06,.13],[.12,.27,.04,.12]])
+        part(w,'oval','#a6d94a',x,y,z,r,r,r);
+    }
+    if(s.weapon==='spade'||s.weapon==='needle'){
+      rod(w,s.weapon==='spade'?leather:steel,[0,-.28,0],[0,.83,0],.045);
+      if(s.weapon==='spade') part(w,'gem',steel,0,.80,0,.24,.29,.06);
+      else {part(w,'ring','#cb668d',0,.81,0,.13,.18,.10);rod(w,'#e7a1ba',[.08,.85,0],[.32,.65,0],.023);}
+    }
+    if(s.weapon==='stone') {part(w,'box','#637582',0,.19,0,.45,.55,.39);part(w,'gem','#97e1c4',0,.19,.21,.1,.15,.04);}
+    if(s.weapon==='thorn'){
+      rod(w,leather,[0,-.1,0],[0,.17,0],.05);
+      part(w,'gem','#8bd96a',0,.50,0,.075,.45,.09);
+      part(w,'oval',gold,0,.12,0,.19,.06,.1);
+    }
+    if(s.weapon==='flower'){
+      rod(w,'#52845c',[0,-.32,0],[0,.86,0],.045);
+      for(let n=0;n<5;n++){const a=n*Math.PI*2/5;part(w,'oval','#fc96b2',Math.sin(a)*.16,.85+Math.cos(a)*.16,0,.103,.13,.075);}
+      part(w,'oval',gold,0,.85,.06,.115,.11,.08);
+    }
+    if(s.weapon==='blaster'||s.weapon==='launcher'){
+      const k=s.weapon==='launcher'?1.4:1;
+      part(w,'box',iron,0,.13,.23,.23*k,.24*k,.73*k);
+      part(w,'box',s.accent,0,.17,.61*k,.148*k,.135*k,.06);
+      part(w,'box',steel,0,.29,.15,.16,.09,.25);
+      w.rotation.x=-.15; return;
+    }
+    if(s.weapon==='baton'){rod(w,iron,[0,-.14,0],[0,.33,0],.07);rod(w,s.accent,[0,.30,0],[0,.73,0],.086);}
+    if(s.weapon==='gauntlet') {part(w,'box',iron,0,.05,.12,.38,.36,.42);part(w,'box',s.accent,0,.05,.34,.27,.13,.05);}
+    if(s.weapon==='medikit'){part(w,'box',ivory,0,.06,.04,.39,.32,.2);part(w,'box',s.accent,0,.06,.15,.23,.07,.04);part(w,'box',s.accent,0,.06,.15,.07,.23,.04);}
     if(s.weapon==='bow') {
       const pts=[[.08,-.60,.17],[-.19,-.38,.19],[-.32,0,.23],[-.19,.38,.19],[.08,.60,.17]];
       for(let i=1;i<pts.length;i++) rod(w,gold,pts[i-1],pts[i],.042);
@@ -103,11 +151,16 @@ const Miniatures = (() => {
     const s=styles[id], root=new T.Group();
     if(id==='cannon') return buildCannon(root);
     const body=group(root,0,.65,0), legs=[], arms=[];
-    const bulk=s.giant?1.20:s.orc?1.08:1;
+    const heavy=['colossus','walker','orbit'].includes(id);
+    const bulk=s.giant || heavy ? 1.20 : s.orc ? 1.08 : 1;
     for(const sign of [-1,1]) {
       const leg=group(body,sign*.20,-.04,0); legs.push(leg);
       part(leg,'oval',s.robe?s.cloth:iron,0,-.18,0,.15,.25,.14);
-      part(leg,'oval',leather,0,-.45,.07,.175,.15,.23);
+      if(id==='walker'){
+        part(leg,'box',s.cloth,0,-.18,.03,.29,.38,.25);
+        part(leg,'oval',s.accent,0,-.20,.17,.09,.09,.038);
+        part(leg,'box',iron,0,-.46,.095,.34,.18,.48);
+      } else part(leg,'oval',s.kin==='space'?s.cloth:leather,0,-.45,.07,.175,.15,.23);
     }
     part(body,'oval',s.cloth,0,.25,0,.46*bulk,.46,.31);
     if(s.robe) {
@@ -115,7 +168,7 @@ const Miniatures = (() => {
       part(body,'oval',gold,0,-.37,0,.49,.064,.346);
       part(body,'box',id==='cleric'?'#d99b46':'#ad73c3',0,.06,.315,.125,.68,.05);
     }
-    part(body,'oval',leather,0,.10,.01,.465*bulk,.10,.315);
+    part(body,'oval',s.kin==='space'?iron:leather,0,.10,.01,.465*bulk,.10,.315);
     part(body,'box',gold,0,.11,.315,.13,.105,.05);
     // Cape, collar, and a big readable clasp in the faction colors.
     const cape=part(body,'oval',s.orc?'#944436':'#255984',0,.23,-.23,.43,.49,.13); cape.rotation.x=-.16;
@@ -134,7 +187,52 @@ const Miniatures = (() => {
       part(head,'oval',s.orc?'#456040':'#51372d',x,.14,.299,.12,.034,.044).rotation.z=sign*.17;
       if(s.orc) rod(head,ivory,[sign*.178,-.18,.31],[sign*.204,-.034,.373],.055,0);
     }
-    if(s.helm){
+    const wings=[];
+    if(s.kin==='space'){
+      part(head,'oval',s.cloth,0,.01,0,.49*bulk,.445,.44);
+      part(head,'oval',s.skin,0,.045,.236,.437*bulk,.333,.255);
+      part(head,'oval','#c7f4fb',-.18,.20,.426,.131,.050,.023).rotation.z=.30;
+      part(head,'tube',iron,0,-.30,0,.39,.09,.37);
+      for(const sign of [-1,1]){
+        part(head,'oval',s.accent,sign*.46*bulk,0,.02,.063,.13,.13);
+        part(body,'tube',s.cloth,sign*.16,.34,-.31,.155,.62,.155);
+      }
+      part(body,'box',iron,0,.30,.30,.49,.26,.085);
+      for(const sign of [-1,1])part(body,'box',s.accent,sign*.115,.32,.355,.09,.067,.02);
+      if(id==='photon'||id==='medic') rod(head,steel,[.42,.03,0],[.45,.47,0],.024);
+      if(id==='walker'){part(body,'box',s.cloth,0,.46,0,1.19,.62,.61);part(body,'box',s.accent,0,.44,.327,.53,.119,.04);}
+    } else if(s.kin==='fae'){
+      for(const sign of [-1,1]){
+        const wing=group(body,sign*.19,.60,-.245);wings.push(wing);
+        const span=id==='moonmoth'?1.55:1;
+        part(wing,'oval',s.wing,sign*.31,.24,-.04,.23*span,.55*span,.061).rotation.z=-sign*.65;
+        part(wing,'oval',s.wing,sign*.32,-.17,-.052,.18,.31,.055).rotation.z=-sign*1.10;
+        part(wing,'gem','#fff4bd',sign*.46,.36,.018,.075,.15,.023).rotation.z=-sign*.63;
+        rod(head,s.skin,[sign*.29,0,0],[sign*.53,.20,0],.102,0);
+        rod(head,gold,[sign*.15,.27,-.035],[sign*.29,.54,-.035],.023);
+        part(head,'oval',s.wing,sign*.29,.54,-.035,.057,.057,.05);
+      }
+      part(head,'oval',s.cloth,0,.21,-.065,.41,.22,.31);
+      part(head,'gem',s.wing,0,.23,.225,.105,.149,.09);
+      if(id==='moonmoth'){
+        for(const sign of [-1,1]) part(head,'oval','#645085',sign*.173,.055,.29,.13,.153,.078);
+        for(const sign of [-1,1]) part(head,'oval','#f6d9ff',sign*.19,.09,.353,.043,.055,.023);
+      }
+      if(id==='bloom') for(let i=0;i<5;i++){const a=i*Math.PI*2/5;part(head,'oval','#e779a0',Math.cos(a)*.28,.32,Math.sin(a)*.24,.17,.095,.105);}
+    } else if(s.kin==='undead'){
+      part(head,'oval','#5c5663',0,.22,-.07,.40,.19,.31);
+      part(head,'oval','#514458',-.17,.044,.310,.118,.124,.056);
+      part(head,'oval','#d9fa88',-.17,.045,.363,.061,.06,.017);
+      for(const x of [.12,.20,.28])part(head,'box',dark,x,-.12,.31,.018,.085,.025).rotation.z=-.40;
+      part(body,'box','#d2c6a1',0,.28,.30,.66,.11,.043).rotation.z=-.30;
+      if(id==='spitter') for(const x of [-.19,.14])part(head,'oval','#caca55',x,.33,-.04,.108,.145,.101);
+      if(id==='gravedigger'){part(head,'tube',dark,0,.23,0,.48,.07,.41);part(head,'tube',leather,0,.34,-.01,.31,.19,.27);}
+      if(id==='stitcher')part(head,'point','#744981',0,.44,-.04,.35,.51,.29).rotation.z=-.22;
+      if(id==='colossus'){
+        const stone=part(body,'box','#64717b',0,.72,-.255,.70,.97,.29);stone.rotation.z=-.16;
+        part(body,'gem','#99dcc1',-.23,.89,-.08,.16,.20,.05);
+        for(const sign of [-1,1])part(head,'box',steel,sign*.43,-.12,0,.18,.105,.14);}
+    } else if(s.helm){
       part(head,'oval',steel,0,.16,-.015,.429,.32,.37);
       part(head,'oval',iron,0,.14,.02,.44,.055,.379);
       part(head,'box',gold,0,.088,.369,.065,.22,.045);
@@ -173,7 +271,7 @@ const Miniatures = (() => {
       const arm=group(body,sign*.43*bulk,.50,0); arms.push(arm);
       part(arm,'oval',s.orc?s.skin:s.cloth,0,-.13,.03,.15,.24,.16);
       part(arm,'oval',s.skin,0,-.31,.12,.15,.15,.15);
-      part(arm,'oval',s.helm?steel:s.giant?iron:leather,0,-.01,0,.205,.15,.20);
+      part(arm,'oval',s.kin==='space'?s.cloth:s.helm?steel:s.giant?iron:leather,0,-.01,0,.205,.15,.20);
       if(s.giant || id==='berserker'){
         part(arm,'oval',iron,0,-.22,.07,.173,.082,.176);
         rod(arm,ivory,[sign*.10,.05,0],[sign*.27,.27,0],.092,0);
@@ -184,12 +282,13 @@ const Miniatures = (() => {
         const shield=group(arm,.08,-.19,.29); shield.rotation.y=-.48;
         if(id==='knight') shield.scale.set(1.25,1.18,1);
         part(shield,'gem',gold,0,-.04,0,.35,.45,.13);
-        part(shield,'gem',blue,0,-.03,.055,.298,.385,.12);
+        part(shield,'gem',s.kin==='fae'?s.cloth:blue,0,-.03,.055,.298,.385,.12);
         part(shield,'box',ivory,0,-.015,.165,.071,.35,.04);
       }
     }
     if(s.giant) body.scale.set(1.22,1.12,1.16);
-    return {root,body,head,arms,legs};
+    if(heavy) body.scale.set(1.08,1.05,1.08);
+    return {root,body,head,arms,legs,wings,kin:s.kin,weapon:s.weapon};
   }
   function pose(m,action,phase) {
     const wave=Math.sin(phase), lift=(1-Math.cos(phase))*.5;
@@ -203,9 +302,15 @@ const Miniatures = (() => {
     m.body.position.y=.65+Math.abs(stride)*.075+(action==='idle'?wave*.028:0);
     m.body.rotation.y=.10*stride-.36*swing;
     m.head.rotation.z=.035*wave;
+    if(m.kin==='fae') {
+      m.body.position.y+=.09+.046*wave;
+      m.wings.forEach((wing,i)=>wing.rotation.y=(i?1:-1)*(.16+.53*Math.sin(phase+.32)));
+    }
+    if(m.kin==='undead') { m.body.rotation.z=.065*wave; m.head.rotation.z-=.12; }
     m.legs.forEach((leg,i)=>leg.rotation.x=(i?1:-1)*stride*.64);
     m.arms[0].rotation.x=-.26+stride*.42-1.4*swing;
-    m.arms[1].rotation.x=-.16-stride*.42-.36*swing;
+    if(['blaster','launcher','medikit'].includes(m.weapon)) m.arms[0].rotation.x=-.25+stride*.21-.25*swing;
+    m.arms[1].rotation.x=(m.kin==='undead'?-.68:-.16)-stride*.42-.36*swing;
   }
   return {ids:Object.keys(styles),build,pose};
 })();

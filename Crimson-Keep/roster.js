@@ -36,15 +36,15 @@ function setupRoster(){
   } catch { renderer=null; holder.classList.remove('live'); }
   function select(n){
     const units=FACTIONS[playerFaction].units;index=(n+units.length)%units.length;
-    const def=units[index];caption.textContent=def.name;role.textContent=details[def.id]+' · Tier '+['I','II','III'][def.tier-1];
+    const def=units[index];caption.textContent=def.name;role.textContent=(def.role || details[def.id])+' · Tier '+['I','II','III'][def.tier-1];
     if(model) scene.remove(model.root);
     if(renderer){
-      if(!cache.has(def.art))cache.set(def.art,Miniatures.build(def.art));
-      model=cache.get(def.art);scene.add(model.root);
+      if(!cache.has(def.id))cache.set(def.id,Miniatures.build(def.id));
+      model=cache.get(def.id);scene.add(model.root);
     }
-    fallback.replaceChildren(TroopArt.portrait(def.art));
+    fallback.replaceChildren(TroopArt.portrait(def.id));
     const thumb=document.querySelectorAll('#rosterTabs button');
-    thumb.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',units[i].name);b.replaceChildren(TroopArt.portrait(units[i].art));});
+    thumb.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',units[i].name);b.replaceChildren(TroopArt.portrait(units[i].id));});
   }
   document.getElementById('rosterTabs').replaceChildren(...Array.from({length:5},(_,i)=>{
     const b=document.createElement('button');b.onclick=()=>select(i);return b;
